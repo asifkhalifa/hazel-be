@@ -1,22 +1,16 @@
 package com.hazelngrazel.app.entity;
 
-import jakarta.persistence.*;
 
-@Entity
 public class ProfileEntity {
 	
-	 @Id
-	 @GeneratedValue(strategy = GenerationType.IDENTITY)
 	 private Long usrId;
 
 	 private String name;
 
-	 @Column(unique = true, nullable = false)
 	 private String email;
 
 	 private String password;
 
-	 @Enumerated(EnumType.STRING)
 	 private Role role;
 
 	 public Long getUsrId() {

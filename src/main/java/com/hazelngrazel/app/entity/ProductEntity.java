@@ -1,34 +1,23 @@
 package com.hazelngrazel.app.entity;
 
 import java.time.LocalDateTime;
-import org.hibernate.annotations.CreationTimestamp;
-import org.hibernate.annotations.UpdateTimestamp;
-import jakarta.persistence.*;
 
-@Entity
 public class ProductEntity {
 	
-	@Id
-	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long productId;
 
-    @ManyToOne
-    @JoinColumn(name = "category_id")
     private CategoryEntity category;
 
     private String productName;
 
-    @Column(columnDefinition = "TEXT")
     private String description;
 
     private Boolean isDisabled = false;
 
     private Boolean isFeature = false;
 
-    @CreationTimestamp
     private LocalDateTime createdTm;
 
-    @UpdateTimestamp
     private LocalDateTime updatedTm;
 
 	public Long getProductId() {

@@ -1,14 +1,9 @@
 package com.hazelngrazel.app.entity;
 
 import java.math.BigDecimal;
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
 
-@Entity
 public class SettingsEntity {
 
-    @Id
     private Long id = 1L;
 
     private String storeName;
@@ -16,7 +11,6 @@ public class SettingsEntity {
     private String whatsappNumber;
     private String currencySymbol;
 
-    @Column(columnDefinition = "TEXT")
     private String storeAddress;
 
     private BigDecimal cardCost;

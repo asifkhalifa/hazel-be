@@ -1,163 +1,92 @@
 package com.hazelngrazel.app.serviceImpl;
 
-import java.util.Collections;
-import java.util.List;
-import java.util.Optional;
-
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
+import com.hazelngrazel.app.cache.AppCaches;
 import com.hazelngrazel.app.dto.CategoryRequest;
 import com.hazelngrazel.app.entity.CategoryEntity;
 import com.hazelngrazel.app.repository.CategoryRepository;
-import com.hazelngrazel.app.repository.ProductRepository;
 import com.hazelngrazel.app.serviceI.CategoryServiceI;
 
 @Service
 public class CategoryServiceImpl implements CategoryServiceI {
-	
+
+	private static final String NOT_FOUND = "Category data not found";
+
 	@Autowired
 	CategoryRepository categoryRepository;
 
-	@Autowired
-	ProductRepository productRepository;
-
+	@AppCaches.EvictCategories
 	@Override
 	public void createCategory(CategoryRequest request) {
-		if (request.getCategoryName() == null || request.getCategoryName().trim().isEmpty()) {
-		    throw new RuntimeException("Category name is required");
-		}
-		
-		Optional<CategoryEntity> entity = categoryRepository.findByCategoryNameIgnoreCase(request.getCategoryName().trim());
-		
-		if(entity.isPresent()) {
+		String name = requireName(request);
+		// One D1 request: insert only if no category has this name (any case)
+		if (!categoryRepository.insertIfNameFree(name)) {
 			throw new RuntimeException("Category name is already present");
 		}
-		
-		CategoryEntity categoryEntity = new CategoryEntity();
-		categoryEntity.setCategoryName(request.getCategoryName());
-		categoryRepository.save(categoryEntity);
 	}
 
+	@Cacheable(AppCaches.CATEGORY_LIST)
 	@Override
-	public Page<CategoryEntity> getAllCategories(
-	        int page,
-	        int size,
-	        String status,
-	        String name) {
-
-	    Pageable pageable = PageRequest.of(page, size);
-
-	    boolean hasName =
-	            name != null && !name.trim().isEmpty();
-
-	    boolean hasStatus =
-	            status != null && !status.trim().isEmpty();
-
-	    // Both search + status
-	    if (hasName && hasStatus) {
-
-	        Boolean isDisabled =
-	                status.equalsIgnoreCase("DISABLED");
-
-	        return categoryRepository
-	                .findByCategoryNameContainingIgnoreCaseAndIsDisabled(
-	                        name,
-	                        isDisabled,
-	                        pageable);
-	    }
-
-	    // Only search
-	    if (hasName) {
-	        return categoryRepository
-	                .findByCategoryNameContainingIgnoreCase(
-	                        name,
-	                        pageable);
-	    }
-
-	    // Only status
-	    if (hasStatus) {
-
-	        Boolean isDisabled =
-	                status.equalsIgnoreCase("DISABLED");
-
-	        return categoryRepository
-	                .findByIsDisabled(
-	                        isDisabled,
-	                        pageable);
-	    }
-
-	    // No filter => return all
-	    return categoryRepository.findAll(pageable);
+	public Page<CategoryEntity> getAllCategories(int page, int size, String status, String name) {
+		Pageable pageable = PageRequest.of(page, size);
+		String nameFilter = (name != null && !name.trim().isEmpty()) ? name : null;
+		Boolean isDisabled = (status != null && !status.trim().isEmpty())
+				? status.equalsIgnoreCase("DISABLED")
+				: null;
+		// One D1 request: rows + total count
+		return categoryRepository.findPage(nameFilter, isDisabled, pageable);
 	}
 
+	@Cacheable(AppCaches.CATEGORY_BY_ID)
 	@Override
 	public CategoryEntity getCategoryById(Long categoryId) {
-		Optional<CategoryEntity> entity = categoryRepository.findById(categoryId);
-		
-		if(!entity.isPresent()) {
-			throw new RuntimeException("Category data not found");
-		}
-		return entity.get();
+		return categoryRepository.findById(categoryId)
+				.orElseThrow(() -> new RuntimeException(NOT_FOUND));
 	}
 
+	@AppCaches.EvictCategories
 	@Override
 	public void updateCategory(Long categoryId, CategoryRequest request) {
-
-		Optional<CategoryEntity> entity = categoryRepository.findById(categoryId);
-		
-		if(!entity.isPresent()) {
-			throw new RuntimeException("Category data not found");
+		String name = requireName(request);
+		// One D1 request in the normal case; a second only to explain a failure
+		if (!categoryRepository.renameIfNameFree(categoryId, name)) {
+			if (categoryRepository.findById(categoryId).isEmpty()) {
+				throw new RuntimeException(NOT_FOUND);
+			}
+			throw new RuntimeException("Category name is already present");
 		}
-		
-	    if (request.getCategoryName() == null
-	            || request.getCategoryName().trim().isEmpty()) {
-
-	        throw new RuntimeException("Category name is required");
-	    }
-
-	    Optional<CategoryEntity> existingCategory =
-	            categoryRepository.findByCategoryNameIgnoreCase(
-	                    request.getCategoryName().trim());
-
-	    if (existingCategory.isPresent()
-	            && !existingCategory.get().getCategoryId().equals(categoryId)) {
-
-	        throw new RuntimeException("Category name is already present");
-	    }
-
-	    entity.get().setCategoryName(request.getCategoryName().trim());
-
-	    categoryRepository.save(entity.get());
 	}
 
+	@AppCaches.EvictCategories
 	@Override
 	public void deleteCategory(Long categoryId, Boolean isDisabled) {
-		Optional<CategoryEntity> entity = categoryRepository.findById(categoryId);
-		
-		if(!entity.isPresent()) {
-			throw new RuntimeException("Category data not found");
+		if (!categoryRepository.updateStatus(categoryId, isDisabled)) {
+			throw new RuntimeException(NOT_FOUND);
 		}
-		
-		entity.get().setIsDisabled(isDisabled);
-		categoryRepository.save(entity.get());
 	}
 
+	@AppCaches.EvictCategories
 	@Override
 	public void hardDeleteCategory(Long categoryId) {
-		Optional<CategoryEntity> entity = categoryRepository.findById(categoryId);
-		
-		if(!entity.isPresent()) {
-			throw new RuntimeException("Category data not found");
-		}
-		
-		if (productRepository.existsByCategoryCategoryId(categoryId)) {
+		// One D1 request in the normal case; a second only to explain a failure
+		if (!categoryRepository.deleteIfUnused(categoryId)) {
+			if (categoryRepository.findById(categoryId).isEmpty()) {
+				throw new RuntimeException(NOT_FOUND);
+			}
 			throw new RuntimeException("Cannot delete category because it is linked to active products. Please delete or reassign products first.");
 		}
-		
-		categoryRepository.delete(entity.get());
+	}
+
+	private static String requireName(CategoryRequest request) {
+		if (request.getCategoryName() == null || request.getCategoryName().trim().isEmpty()) {
+			throw new RuntimeException("Category name is required");
+		}
+		return request.getCategoryName().trim();
 	}
 }
