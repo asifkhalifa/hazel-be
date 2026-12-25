@@ -112,7 +112,7 @@ public class ProductServiceImpl implements ProductServiceI {
 	    d1Client.batch(writes);
 	}
 
-	@Cacheable(AppCaches.PRODUCT_LIST)
+	@Cacheable(cacheNames = AppCaches.PRODUCT_LIST, key = "T(com.hazelngrazel.app.cache.CacheKeys).list(#p0, #p1, #p2, #p3)")
 	@Override
 	public Page<ProductResponse> getAllProducts(int page, int size, String status, String name) {
 

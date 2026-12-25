@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
@@ -20,12 +21,14 @@ public class D1Client {
     private final RestClient restClient;
     private final String accountId;
     private final String databaseId;
+    private final ApplicationEventPublisher events;
 
     public D1Client(RestClient.Builder builder,
                     @Value("${cloudflare.api-token}") String apiToken,
                     @Value("${cloudflare.account-id}") String accountId,
                     @Value("${cloudflare.d1.database-id}") String databaseId,
-                    @Value("${cloudflare.api-base-url:https://api.cloudflare.com/client/v4}") String baseUrl) {
+                    @Value("${cloudflare.api-base-url:https://api.cloudflare.com/client/v4}") String baseUrl,
+                    ApplicationEventPublisher events) {
         this.restClient = builder
                 .baseUrl(baseUrl)
                 .defaultHeader("Authorization", "Bearer " + apiToken)
@@ -33,6 +36,7 @@ public class D1Client {
                 .build();
         this.accountId = accountId;
         this.databaseId = databaseId;
+        this.events = events;
     }
 
     /** Runs a query and returns the returned rows as column-name to value maps. */
@@ -54,12 +58,15 @@ public class D1Client {
 
     /** Runs an INSERT/UPDATE/DELETE and returns the number of changed rows. */
     public int execute(String sql, Object... params) {
-        return changes(run(sql, params));
+        int changed = changes(run(sql, params));
+        events.publishEvent(new D1WriteEvent());
+        return changed;
     }
 
     /** Runs an INSERT and returns SQLite's last_row_id, or -1 if no row was inserted. */
     public long insert(String sql, Object... params) {
         D1Result result = run(sql, params);
+        events.publishEvent(new D1WriteEvent());
         if (changes(result) == 0) {
             return -1L;
         }
@@ -82,7 +89,9 @@ public class D1Client {
             item.put("params", normalizeParams(statement.params()));
             batch.add(item);
         }
-        return send(Map.of("batch", batch), statements.size() + " batched statements");
+        List<D1Result> results = send(Map.of("batch", batch), statements.size() + " batched statements");
+        events.publishEvent(new D1WriteEvent());
+        return results;
     }
 
     /** Rows changed by an INSERT/UPDATE/DELETE result. */

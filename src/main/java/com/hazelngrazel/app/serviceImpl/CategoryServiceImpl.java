@@ -31,11 +31,11 @@ public class CategoryServiceImpl implements CategoryServiceI {
 		}
 	}
 
-	@Cacheable(AppCaches.CATEGORY_LIST)
+	@Cacheable(cacheNames = AppCaches.CATEGORY_LIST, key = "T(com.hazelngrazel.app.cache.CacheKeys).list(#p0, #p1, #p2, #p3)")
 	@Override
 	public Page<CategoryEntity> getAllCategories(int page, int size, String status, String name) {
 		Pageable pageable = PageRequest.of(page, size);
-		String nameFilter = (name != null && !name.trim().isEmpty()) ? name : null;
+		String nameFilter = (name != null && !name.trim().isEmpty()) ? name.trim() : null;
 		Boolean isDisabled = (status != null && !status.trim().isEmpty())
 				? status.equalsIgnoreCase("DISABLED")
 				: null;
