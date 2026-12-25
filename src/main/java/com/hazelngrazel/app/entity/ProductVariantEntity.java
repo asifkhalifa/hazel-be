@@ -2,13 +2,9 @@ package com.hazelngrazel.app.entity;
 
 import java.math.BigDecimal;
 
-import jakarta.persistence.*;
 
-@Entity
 public class ProductVariantEntity {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long variantId;
 
     private Long productId;

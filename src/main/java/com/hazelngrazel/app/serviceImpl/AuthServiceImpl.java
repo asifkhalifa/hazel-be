@@ -7,7 +7,11 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
+
+import com.hazelngrazel.app.cache.AppCaches;
 
 import com.hazelngrazel.app.dto.LoginRequest;
 import com.hazelngrazel.app.dto.LoginResponse;
@@ -33,6 +37,7 @@ public class AuthServiceImpl implements AuthServiceI {
 	@Autowired
     JwtService jwtService;
 	
+    @AppCaches.EvictUsers
     @Override
 	public void register(RegisterRequest request) {
 
@@ -53,28 +58,20 @@ public class AuthServiceImpl implements AuthServiceI {
 
 	@Override
 	public LoginResponse login(LoginRequest request) {
-		authenticationManager.authenticate(
+		// The user was already loaded (from cache or D1) during authentication; reuse it
+		Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(
                         request.getEmail(),
                         request.getPassword()
                 )
         );
-
-        ProfileEntity user = userRepository.findByEmailIgnoreCase(request.getEmail())
-                .orElseThrow(() -> new RuntimeException("User not found"));
-
-        String token = jwtService.generateToken(
-                org.springframework.security.core.userdetails.User
-                        .withUsername(user.getEmail())
-                        .password(user.getPassword())
-                        .authorities(user.getRole().name())
-                        .build()
-        );
+        String token = jwtService.generateToken((UserDetails) authentication.getPrincipal());
         LoginResponse loginResponse = new LoginResponse();
         loginResponse.setToken(token);
         return loginResponse;
 	}
 
+	@AppCaches.EvictUsers
 	@Override
 	public void changePassword(String currentPassword, String newPassword) {
 		String email = SecurityContextHolder.getContext().getAuthentication().getName();

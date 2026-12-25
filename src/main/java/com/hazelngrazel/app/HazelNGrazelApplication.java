@@ -2,6 +2,7 @@ package com.hazelngrazel.app;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.cache.annotation.EnableCaching;
 
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
@@ -11,6 +12,7 @@ import com.hazelngrazel.app.entity.Role;
 import com.hazelngrazel.app.repository.UserRepository;
 
 @SpringBootApplication
+@EnableCaching
 public class HazelNGrazelApplication {
 
 	public static void main(String[] args) {

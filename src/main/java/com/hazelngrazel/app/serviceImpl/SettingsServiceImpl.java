@@ -1,8 +1,10 @@
 package com.hazelngrazel.app.serviceImpl;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+
+import com.hazelngrazel.app.cache.AppCaches;
 
 import com.hazelngrazel.app.dto.SettingsRequest;
 import com.hazelngrazel.app.entity.SettingsEntity;
@@ -15,6 +17,7 @@ public class SettingsServiceImpl implements SettingsServiceI {
     @Autowired
     SettingsRepository settingsRepository;
 
+    @Cacheable(AppCaches.SETTINGS)
     @Override
     public SettingsEntity getSettings() {
         return settingsRepository.findById(1L).orElseGet(() -> {
@@ -31,8 +34,8 @@ public class SettingsServiceImpl implements SettingsServiceI {
         });
     }
 
+    @AppCaches.EvictSettings
     @Override
-    @Transactional
     public void updateSettings(SettingsRequest request) {
         SettingsEntity settings = settingsRepository.findById(1L).orElseGet(() -> {
             SettingsEntity s = new SettingsEntity();

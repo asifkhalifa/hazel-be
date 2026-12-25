@@ -1,26 +1,17 @@
 package com.hazelngrazel.app.entity;
 
 import java.time.LocalDateTime;
-import org.hibernate.annotations.CreationTimestamp;
-import org.hibernate.annotations.UpdateTimestamp;
-import jakarta.persistence.*;
 
-@Entity
 public class CategoryEntity {
 	
-	@Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long categoryId;
 
-    @Column(unique = true)
     private String categoryName;
 
     private Boolean isDisabled = false;
 
-    @CreationTimestamp
     private LocalDateTime createdTm;
 
-    @UpdateTimestamp
     private LocalDateTime updatedTm;
 
 	public Long getCategoryId() {

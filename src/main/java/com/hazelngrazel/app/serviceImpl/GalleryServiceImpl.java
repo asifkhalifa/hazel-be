@@ -1,19 +1,18 @@
 package com.hazelngrazel.app.serviceImpl;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.web.multipart.MultipartFile;
-import com.cloudinary.Cloudinary;
 import com.hazelngrazel.app.dto.GalleryDataRequest;
 import com.hazelngrazel.app.dto.GalleryDataResponse;
 import com.hazelngrazel.app.dto.PageResponse;
 import com.hazelngrazel.app.entity.GalleryEntity;
 import com.hazelngrazel.app.helper.FileUploadHelper;
+import com.hazelngrazel.app.cache.AppCaches;
 import com.hazelngrazel.app.repository.GalleryRepository;
 import com.hazelngrazel.app.serviceI.GalleryServiceI;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -28,6 +27,7 @@ public class GalleryServiceImpl implements GalleryServiceI {
 	@Autowired
 	FileUploadHelper fileUploadHelper;
 
+	@AppCaches.EvictGallery
 	@Override
 	public void uploadData(GalleryDataRequest request) {
 		Map data = fileUploadHelper.uploadFile(request.getFile());
@@ -38,6 +38,7 @@ public class GalleryServiceImpl implements GalleryServiceI {
 		galleryRepository.save(entity);
 	}
 	
+	@Cacheable(AppCaches.GALLERY)
 	@Override
 	public PageResponse<GalleryDataResponse> getAllImages(Boolean isDisabled, Integer page, Integer size) {
 
@@ -83,11 +84,12 @@ public class GalleryServiceImpl implements GalleryServiceI {
 	    return pageResponse;
 	}
 
+	@AppCaches.EvictGallery
 	@Override
 	public void updateStatus(Long id, Boolean isDisabled) {
-		GalleryEntity entity = galleryRepository.findById(id)
-				.orElseThrow(() -> new RuntimeException("Image not found"));
-		entity.setIsDisabled(isDisabled);
-		galleryRepository.save(entity);
+		// One D1 request
+		if (!galleryRepository.updateStatus(id, isDisabled)) {
+			throw new RuntimeException("Image not found");
+		}
 	}
 }
