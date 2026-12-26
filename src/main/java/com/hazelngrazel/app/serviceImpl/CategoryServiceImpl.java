@@ -1,13 +1,15 @@
 package com.hazelngrazel.app.serviceImpl;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import com.hazelngrazel.app.cache.AppCaches;
+import com.hazelngrazel.app.cache.CacheKeys;
+import com.hazelngrazel.app.cache.ReadThroughCache;
+import com.hazelngrazel.app.cache.Snapshot;
 import com.hazelngrazel.app.dto.CategoryRequest;
 import com.hazelngrazel.app.entity.CategoryEntity;
 import com.hazelngrazel.app.repository.CategoryRepository;
@@ -21,6 +23,9 @@ public class CategoryServiceImpl implements CategoryServiceI {
 	@Autowired
 	CategoryRepository categoryRepository;
 
+	@Autowired
+	ReadThroughCache cache;
+
 	@AppCaches.EvictCategories
 	@Override
 	public void createCategory(CategoryRequest request) {
@@ -31,7 +36,7 @@ public class CategoryServiceImpl implements CategoryServiceI {
 		}
 	}
 
-	@Cacheable(cacheNames = AppCaches.CATEGORY_LIST, key = "T(com.hazelngrazel.app.cache.CacheKeys).list(#p0, #p1, #p2, #p3)")
+	/** Answered from memory; D1 is queried per request only if there are too many categories for a snapshot. */
 	@Override
 	public Page<CategoryEntity> getAllCategories(int page, int size, String status, String name) {
 		Pageable pageable = PageRequest.of(page, size);
@@ -39,15 +44,38 @@ public class CategoryServiceImpl implements CategoryServiceI {
 		Boolean isDisabled = (status != null && !status.trim().isEmpty())
 				? status.equalsIgnoreCase("DISABLED")
 				: null;
+		Snapshot<CategoryEntity> all = snapshot();
+		if (all.complete()) {
+			return all.page(category -> (isDisabled == null || isDisabled.equals(category.getIsDisabled()))
+					&& Snapshot.nameMatches(category.getCategoryName(), nameFilter), pageable);
+		}
 		// One D1 request: rows + total count
-		return categoryRepository.findPage(nameFilter, isDisabled, pageable);
+		return cache.get(AppCaches.CATEGORY_LIST, CacheKeys.list(page, size, status, name),
+				() -> categoryRepository.findPage(nameFilter, isDisabled, pageable));
 	}
 
-	@Cacheable(AppCaches.CATEGORY_BY_ID)
+	@Override
+	public void refreshCache() {
+		cache.refresh(AppCaches.CATEGORY_LIST, Snapshot.KEY, this::loadSnapshot);
+	}
+
+	private Snapshot<CategoryEntity> snapshot() {
+		return cache.get(AppCaches.CATEGORY_LIST, Snapshot.KEY, this::loadSnapshot);
+	}
+
+	/** All categories, oldest first, in one D1 request. */
+	private Snapshot<CategoryEntity> loadSnapshot() {
+		return Snapshot.of(categoryRepository.findPage(null, null, Snapshot.REQUEST));
+	}
+
 	@Override
 	public CategoryEntity getCategoryById(Long categoryId) {
-		return categoryRepository.findById(categoryId)
-				.orElseThrow(() -> new RuntimeException(NOT_FOUND));
+		return snapshot().rows().stream()
+				.filter(category -> categoryId.equals(category.getCategoryId()))
+				.findFirst()
+				.orElseGet(() -> cache.get(AppCaches.CATEGORY_BY_ID, categoryId,
+						() -> categoryRepository.findById(categoryId)
+								.orElseThrow(() -> new RuntimeException(NOT_FOUND))));
 	}
 
 	@AppCaches.EvictCategories

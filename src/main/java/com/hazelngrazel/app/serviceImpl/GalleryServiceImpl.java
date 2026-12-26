@@ -10,9 +10,10 @@ import com.hazelngrazel.app.dto.PageResponse;
 import com.hazelngrazel.app.entity.GalleryEntity;
 import com.hazelngrazel.app.helper.FileUploadHelper;
 import com.hazelngrazel.app.cache.AppCaches;
+import com.hazelngrazel.app.cache.ReadThroughCache;
+import com.hazelngrazel.app.cache.Snapshot;
 import com.hazelngrazel.app.repository.GalleryRepository;
 import com.hazelngrazel.app.serviceI.GalleryServiceI;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -27,6 +28,11 @@ public class GalleryServiceImpl implements GalleryServiceI {
 	@Autowired
 	FileUploadHelper fileUploadHelper;
 
+	@Autowired
+	ReadThroughCache cache;
+
+	private static final Sort NEWEST_FIRST = Sort.by(Sort.Direction.DESC, "createdTm");
+
 	@AppCaches.EvictGallery
 	@Override
 	public void uploadData(GalleryDataRequest request) {
@@ -38,20 +44,22 @@ public class GalleryServiceImpl implements GalleryServiceI {
 		galleryRepository.save(entity);
 	}
 	
-	@Cacheable(AppCaches.GALLERY)
+	/** Answered from memory; D1 is queried per request only if there are too many images for a snapshot. */
 	@Override
 	public PageResponse<GalleryDataResponse> getAllImages(Boolean isDisabled, Integer page, Integer size) {
 
-	    Pageable pageable = PageRequest.of(page, size,
-	            Sort.by(Sort.Direction.DESC, "createdTm"));
+	    Pageable pageable = PageRequest.of(page, size, NEWEST_FIRST);
 
 	    Page<GalleryEntity> galleryPage;
 
-	    if (isDisabled == null) {
-	        galleryPage = galleryRepository.findAll(pageable);
+	    Snapshot<GalleryEntity> all = cache.get(AppCaches.GALLERY, Snapshot.KEY, this::loadSnapshot);
+	    if (all.complete()) {
+	        galleryPage = all.page(image -> isDisabled == null || isDisabled.equals(image.getIsDisabled()), pageable);
 	    } else {
-	        galleryPage = galleryRepository
-	                .findAllByIsDisabled(isDisabled, pageable);
+	        galleryPage = cache.get(AppCaches.GALLERY, isDisabled + ":" + page + ":" + size,
+	                () -> isDisabled == null
+	                        ? galleryRepository.findAll(pageable)
+	                        : galleryRepository.findAllByIsDisabled(isDisabled, pageable));
 	    }
 
 	    List<GalleryDataResponse> data = galleryPage.getContent()
@@ -82,6 +90,16 @@ public class GalleryServiceImpl implements GalleryServiceI {
 	    pageResponse.setLast(galleryPage.isLast());
 
 	    return pageResponse;
+	}
+
+	@Override
+	public void refreshCache() {
+	    cache.refresh(AppCaches.GALLERY, Snapshot.KEY, this::loadSnapshot);
+	}
+
+	/** All images, newest first, in one D1 request. */
+	private Snapshot<GalleryEntity> loadSnapshot() {
+	    return Snapshot.of(galleryRepository.findAll(PageRequest.of(0, Snapshot.MAX_ROWS, NEWEST_FIRST)));
 	}
 
 	@AppCaches.EvictGallery

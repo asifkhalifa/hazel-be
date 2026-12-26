@@ -13,4 +13,7 @@ public interface CategoryServiceI {
 	void updateCategory(Long categoryId, CategoryRequest request);
 	void deleteCategory(Long categoryId, Boolean isDisabled);
 	void hardDeleteCategory(Long categoryId);
+
+	/** Reloads the in-memory data from D1; readers keep getting the current data meanwhile. */
+	void refreshCache();
 }

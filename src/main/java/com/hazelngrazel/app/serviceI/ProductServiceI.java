@@ -21,4 +21,7 @@ public interface ProductServiceI {
 	void hardDeleteProduct(Long productId);
 
 	List<ProductResponse> getFeaturedProducts();
+
+	/** Reloads the in-memory data from D1; readers keep getting the current data meanwhile. */
+	void refreshCache();
 }

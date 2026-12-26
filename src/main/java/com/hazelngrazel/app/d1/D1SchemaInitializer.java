@@ -3,12 +3,14 @@ package com.hazelngrazel.app.d1;
 import java.util.List;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
 import jakarta.annotation.PostConstruct;
 
 /** Creates the SQLite schema in Cloudflare D1 on application startup if it does not exist. */
 @Component
+@Lazy(false) // nothing injects this bean, so lazy initialization would skip it
 @ConditionalOnProperty(name = "cloudflare.d1.init-schema", havingValue = "true", matchIfMissing = true)
 public class D1SchemaInitializer {
 

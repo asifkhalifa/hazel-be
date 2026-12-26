@@ -1,10 +1,11 @@
 package com.hazelngrazel.app.serviceImpl;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
 import com.hazelngrazel.app.cache.AppCaches;
+import com.hazelngrazel.app.cache.ReadThroughCache;
+import com.hazelngrazel.app.cache.Snapshot;
 
 import com.hazelngrazel.app.dto.SettingsRequest;
 import com.hazelngrazel.app.entity.SettingsEntity;
@@ -17,9 +18,20 @@ public class SettingsServiceImpl implements SettingsServiceI {
     @Autowired
     SettingsRepository settingsRepository;
 
-    @Cacheable(AppCaches.SETTINGS)
+    @Autowired
+    ReadThroughCache cache;
+
     @Override
     public SettingsEntity getSettings() {
+        return cache.get(AppCaches.SETTINGS, Snapshot.KEY, this::loadSettings);
+    }
+
+    @Override
+    public void refreshCache() {
+        cache.refresh(AppCaches.SETTINGS, Snapshot.KEY, this::loadSettings);
+    }
+
+    private SettingsEntity loadSettings() {
         return settingsRepository.findById(1L).orElseGet(() -> {
             SettingsEntity defaults = new SettingsEntity();
             defaults.setStoreName("Hazel N Grazel");

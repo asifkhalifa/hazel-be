@@ -12,4 +12,6 @@ public interface GalleryServiceI {
 
 	void updateStatus(Long id, Boolean isDisabled);
 
+	/** Reloads the in-memory data from D1; readers keep getting the current data meanwhile. */
+	void refreshCache();
 }

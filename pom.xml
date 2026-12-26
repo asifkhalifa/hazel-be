@@ -59,13 +59,6 @@
 			<scope>test</scope>
 		</dependency>
 		
-		<!--azure insights log dependancy-->
-		<dependency>
-    		<groupId>com.azure.spring</groupId>
-    		<artifactId>spring-cloud-azure-starter-monitor</artifactId>
-    		<version>5.23.0</version>
-		</dependency>
-		
 		<!--swaggerdependancy-->
 		<dependency>
 		    <groupId>org.springdoc</groupId>

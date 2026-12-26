@@ -1,6 +1,7 @@
 package com.hazelngrazel.app.serviceImpl;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -15,7 +16,6 @@ import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -26,6 +26,9 @@ import org.springframework.web.multipart.MultipartFile;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hazelngrazel.app.cache.AppCaches;
+import com.hazelngrazel.app.cache.CacheKeys;
+import com.hazelngrazel.app.cache.ReadThroughCache;
+import com.hazelngrazel.app.cache.Snapshot;
 import com.hazelngrazel.app.d1.D1Client;
 import com.hazelngrazel.app.dto.ProductRequest;
 import com.hazelngrazel.app.dto.ProductResponse;
@@ -57,6 +60,9 @@ public class ProductServiceImpl implements ProductServiceI {
 
 	@Autowired
 	D1Client d1Client;
+
+	@Autowired
+	ReadThroughCache cache;
 
 	@Autowired
 	@Qualifier("ioExecutor")
@@ -112,7 +118,7 @@ public class ProductServiceImpl implements ProductServiceI {
 	    d1Client.batch(writes);
 	}
 
-	@Cacheable(cacheNames = AppCaches.PRODUCT_LIST, key = "T(com.hazelngrazel.app.cache.CacheKeys).list(#p0, #p1, #p2, #p3)")
+	/** Answered from memory; D1 is queried per request only if there are too many products for a snapshot. */
 	@Override
 	public Page<ProductResponse> getAllProducts(int page, int size, String status, String name) {
 
@@ -123,9 +129,28 @@ public class ProductServiceImpl implements ProductServiceI {
 	            ? status.equalsIgnoreCase("DISABLED")
 	            : null;
 
+	    Snapshot<ProductResponse> all = snapshot();
+	    if (all.complete()) {
+	        return all.page(product -> (isDisabled == null || isDisabled.equals(product.getIsDisabled()))
+	                && Snapshot.nameMatches(product.getProductName(), nameFilter), pageable);
+	    }
 	    // One D1 request: products + category + variants + images + total count
-	    return productRepository.findPageWithDetails(nameFilter, isDisabled, pageable)
-	            .map(this::toResponse);
+	    return cache.get(AppCaches.PRODUCT_LIST, CacheKeys.list(page, size, status, name),
+	            () -> productRepository.findPageWithDetails(nameFilter, isDisabled, pageable).map(this::toResponse));
+	}
+
+	@Override
+	public void refreshCache() {
+	    cache.refresh(AppCaches.PRODUCT_LIST, Snapshot.KEY, this::loadSnapshot);
+	}
+
+	private Snapshot<ProductResponse> snapshot() {
+	    return cache.get(AppCaches.PRODUCT_LIST, Snapshot.KEY, this::loadSnapshot);
+	}
+
+	/** All products, newest first, in one D1 request. */
+	private Snapshot<ProductResponse> loadSnapshot() {
+	    return Snapshot.of(productRepository.findPageWithDetails(null, null, Snapshot.REQUEST).map(this::toResponse));
 	}
 
 	/** One D1 request. */
@@ -213,12 +238,15 @@ public class ProductServiceImpl implements ProductServiceI {
 	    d1Client.batch(writes);
 	}
 
-	@Cacheable(AppCaches.PRODUCT_BY_ID)
 	@Override
 	public ProductResponse getProductById(Long productId) {
-	    return productRepository.findByIdWithDetails(productId)
-	            .map(this::toResponse)
-	            .orElseThrow(() -> new RuntimeException("Product not found"));
+	    return snapshot().rows().stream()
+	            .filter(product -> productId.equals(product.getProductId()))
+	            .findFirst()
+	            .orElseGet(() -> cache.get(AppCaches.PRODUCT_BY_ID, productId,
+	                    () -> productRepository.findByIdWithDetails(productId)
+	                            .map(this::toResponse)
+	                            .orElseThrow(() -> new RuntimeException("Product not found"))));
 	}
 
 	/** One D1 request (variants, images and product deleted together). */
@@ -230,12 +258,21 @@ public class ProductServiceImpl implements ProductServiceI {
 	    }
 	}
 
-	@Cacheable(AppCaches.FEATURED_PRODUCTS)
+	/** Up to 5 featured, enabled products, latest updated first. */
 	@Override
 	public List<ProductResponse> getFeaturedProducts() {
-	    return productRepository.findFeaturedWithDetails().stream()
-	            .map(this::toResponse)
-	            .collect(Collectors.toList());
+	    Snapshot<ProductResponse> all = snapshot();
+	    if (all.complete()) {
+	        return all.rows().stream()
+	                .filter(product -> Boolean.TRUE.equals(product.getIsFeature())
+	                        && Boolean.FALSE.equals(product.getIsDisabled()))
+	                .sorted(Comparator.comparing(ProductResponse::getUpdatedTm,
+	                        Comparator.nullsFirst(Comparator.naturalOrder())).reversed())
+	                .limit(5)
+	                .toList();
+	    }
+	    return cache.get(AppCaches.FEATURED_PRODUCTS, Snapshot.KEY,
+	            () -> productRepository.findFeaturedWithDetails().stream().map(this::toResponse).toList());
 	}
 
 	private ProductResponse toResponse(ProductRepository.ProductWithDetails details) {
